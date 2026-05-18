@@ -1,0 +1,60 @@
+#!/bin/bash
+
+TOKEN=$(curl -s -X POST http://localhost:3000/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"agent@test.com","password":"password123"}' \
+  | python3 -c "import json,sys; print(json.load(sys.stdin)['token'])")
+
+ADMIN_TOKEN=$(curl -s -X POST http://localhost:3000/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"admin@suryami.com","password":"admin123"}' \
+  | python3 -c "import json,sys; print(json.load(sys.stdin)['token'])")
+
+curl -s -X POST http://localhost:3000/wallet/topup/mock \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"amount": 25000}' > /dev/null
+echo "Wallet topped up"
+
+DXB=$(curl -s http://localhost:3000/zones -H "Authorization: Bearer $TOKEN" | python3 -c "import json,sys; data=json.load(sys.stdin); print([z['id'] for z in data if z.get('isAirport')][0])")
+Z1=$(curl -s http://localhost:3000/zones -H "Authorization: Bearer $TOKEN" | python3 -c "import json,sys; data=json.load(sys.stdin); print([z['id'] for z in data if z.get('zoneNumber')==1][0])")
+Z2=$(curl -s http://localhost:3000/zones -H "Authorization: Bearer $TOKEN" | python3 -c "import json,sys; data=json.load(sys.stdin); print([z['id'] for z in data if z.get('zoneNumber')==2][0])")
+Z3=$(curl -s http://localhost:3000/zones -H "Authorization: Bearer $TOKEN" | python3 -c "import json,sys; data=json.load(sys.stdin); print([z['id'] for z in data if z.get('zoneNumber')==3][0])")
+Z7=$(curl -s http://localhost:3000/zones -H "Authorization: Bearer $TOKEN" | python3 -c "import json,sys; data=json.load(sys.stdin); print([z['id'] for z in data if z.get('zoneNumber')==7][0])")
+
+LEXUS=$(curl -s http://localhost:3000/vehicles -H "Authorization: Bearer $TOKEN" | python3 -c "import json,sys; data=json.load(sys.stdin); print([v['id'] for v in data if v['name']=='Lexus'][0])")
+HIGHLANDER=$(curl -s http://localhost:3000/vehicles -H "Authorization: Bearer $TOKEN" | python3 -c "import json,sys; data=json.load(sys.stdin); print([v['id'] for v in data if v['name']=='Highlander'][0])")
+VCLASS=$(curl -s http://localhost:3000/vehicles -H "Authorization: Bearer $TOKEN" | python3 -c "import json,sys; data=json.load(sys.stdin); print([v['id'] for v in data if v['name']=='Mercedes V-Class'][0])")
+GMC=$(curl -s http://localhost:3000/vehicles -H "Authorization: Bearer $TOKEN" | python3 -c "import json,sys; data=json.load(sys.stdin); print([v['id'] for v in data if v['name']=='GMC Yukon'][0])")
+FULLDAY=$(curl -s http://localhost:3000/packages -H "Authorization: Bearer $TOKEN" | python3 -c "import json,sys; data=json.load(sys.stdin); print([p['id'] for p in data if 'Full Day Dubai' in p['name'] and 'Other' not in p['name']][0])")
+
+DAY1=$(date -u -v+1d -v10H -v0M -v0S "+%Y-%m-%dT%H:%M:%S.000Z")
+DAY2=$(date -u -v+2d -v14H -v30M -v0S "+%Y-%m-%dT%H:%M:%S.000Z")
+DAY3=$(date -u -v+3d -v8H -v0M -v0S "+%Y-%m-%dT%H:%M:%S.000Z")
+DAY4=$(date -u -v+4d -v22H -v0M -v0S "+%Y-%m-%dT%H:%M:%S.000Z")
+DAY5=$(date -u -v+5d -v9H -v0M -v0S "+%Y-%m-%dT%H:%M:%S.000Z")
+DAY6=$(date -u -v+7d -v18H -v0M -v0S "+%Y-%m-%dT%H:%M:%S.000Z")
+
+echo "Creating bookings..."
+
+curl -s -X POST http://localhost:3000/bookings -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d "{\"bookingType\":\"AIRPORT_TRANSFER\",\"vehicleId\":\"$LEXUS\",\"fromZoneId\":\"$DXB\",\"toZoneId\":\"$Z1\",\"pickupLocation\":\"Terminal 3 Arrivals\",\"dropLocation\":\"Hyatt Regency Dubai Creek\",\"pickupDate\":\"$DAY1\",\"passengerCount\":2,\"passengerName\":\"Rahul Sharma\",\"passengerPhone\":\"+971501234567\",\"flightNumber\":\"EK512\",\"currency\":\"AED\"}" > /dev/null && echo "  Booking 1 done"
+
+curl -s -X POST http://localhost:3000/bookings -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d "{\"bookingType\":\"AIRPORT_TRANSFER\",\"vehicleId\":\"$HIGHLANDER\",\"fromZoneId\":\"$DXB\",\"toZoneId\":\"$Z2\",\"pickupLocation\":\"Terminal 1 Arrivals\",\"dropLocation\":\"Address Downtown\",\"pickupDate\":\"$DAY2\",\"passengerCount\":4,\"passengerName\":\"Priya Khan\",\"passengerPhone\":\"+971502345678\",\"flightNumber\":\"BA107\",\"currency\":\"AED\"}" > /dev/null && echo "  Booking 2 done"
+
+curl -s -X POST http://localhost:3000/bookings -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d "{\"bookingType\":\"AIRPORT_TRANSFER\",\"vehicleId\":\"$GMC\",\"fromZoneId\":\"$DXB\",\"toZoneId\":\"$Z3\",\"pickupLocation\":\"Terminal 3 Arrivals\",\"dropLocation\":\"Atlantis The Palm\",\"pickupDate\":\"$DAY3\",\"passengerCount\":6,\"passengerName\":\"Ahmed Al Mansouri\",\"passengerPhone\":\"+971503456789\",\"flightNumber\":\"EK202\",\"currency\":\"AED\"}" > /dev/null && echo "  Booking 3 done"
+
+curl -s -X POST http://localhost:3000/bookings -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d "{\"bookingType\":\"AIRPORT_TRANSFER\",\"vehicleId\":\"$VCLASS\",\"fromZoneId\":\"$Z3\",\"toZoneId\":\"$DXB\",\"pickupLocation\":\"Marina Walk\",\"dropLocation\":\"Terminal 3 Departures\",\"pickupDate\":\"$DAY4\",\"passengerCount\":5,\"passengerName\":\"Singh Family\",\"passengerPhone\":\"+971504567890\",\"flightNumber\":\"AI925\",\"currency\":\"USD\"}" > /dev/null && echo "  Booking 4 done"
+
+curl -s -X POST http://localhost:3000/bookings -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d "{\"bookingType\":\"AIRPORT_TRANSFER\",\"vehicleId\":\"$LEXUS\",\"fromZoneId\":\"$DXB\",\"toZoneId\":\"$Z7\",\"pickupLocation\":\"Terminal 2 Arrivals\",\"dropLocation\":\"Emirates Palace Abu Dhabi\",\"pickupDate\":\"$DAY5\",\"passengerCount\":2,\"passengerName\":\"Robert Chen\",\"passengerPhone\":\"+971505678901\",\"flightNumber\":\"SQ495\",\"currency\":\"AED\"}" > /dev/null && echo "  Booking 5 done"
+
+curl -s -X POST http://localhost:3000/bookings -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d "{\"bookingType\":\"FULL_DAY\",\"vehicleId\":\"$VCLASS\",\"packageId\":\"$FULLDAY\",\"pickupLocation\":\"Burj Al Arab Hotel\",\"dropLocation\":\"As per itinerary\",\"pickupDate\":\"$DAY6\",\"passengerCount\":5,\"passengerName\":\"Wong Family\",\"passengerPhone\":\"+971506789012\",\"currency\":\"AED\"}" > /dev/null && echo "  Booking 6 done"
+
+echo ""
+echo "Confirming 2 bookings..."
+BOOKING_IDS=$(curl -s "http://localhost:3000/admin/bookings?limit=10" -H "Authorization: Bearer $ADMIN_TOKEN" | python3 -c "import json,sys; data=json.load(sys.stdin); print(' '.join([b['id'] for b in data['bookings'][:2]]))")
+
+for ID in $BOOKING_IDS; do
+  curl -s -X PATCH "http://localhost:3000/admin/bookings/$ID/confirm" -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" -d '{"adminNote":"Confirmed"}' > /dev/null && echo "  Confirmed"
+done
+
+echo ""
+echo "DEMO READY!"

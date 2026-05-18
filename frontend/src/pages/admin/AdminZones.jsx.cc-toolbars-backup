@@ -1,0 +1,494 @@
+import { useEffect, useMemo, useState } from "react"
+import toast from "react-hot-toast"
+import { Loader2, MapPin, Save, Eye, EyeOff, Palette } from "lucide-react"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Button } from "@/components/ui/button"
+import { Badge } from "@/components/ui/badge"
+import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
+import { Skeleton } from "@/components/ui/skeleton"
+import MapboxZoneMap from "@/components/admin/MapboxZoneMap"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import { COUNTRIES, findCountry, findCity } from "@/lib/countriesCities"
+import {
+  useAdminZonesQuery,
+  useAdminZoneQuery,
+  useUpdateAdminZoneMutation,
+  useUpdateAdminZonePricingMutation,
+  useUpdateAdminVehicleMutation,
+} from "@/api/admin"
+import { useVehiclesQuery } from "@/api/metadata"
+
+function SectionHeader({ children }) {
+  return (
+    <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+      {children}
+    </div>
+  )
+}
+
+function buildFormState(zone) {
+  return {
+    name: zone?.name ?? "",
+    description: zone?.description ?? "",
+    isActive: zone?.isActive ?? true,
+    specialNotes: zone?.specialNotes ?? "",
+  }
+}
+const CIRCLE_COLORS = [
+  "#378ADD",  // blue
+  "#1D9E75",  // teal
+  "#D85A30",  // coral
+  "#7F77DD",  // purple
+  "#EF9F27",  // amber
+  "#D4537E",  // pink
+  "#888780",  // gray
+  "#534AB7",  // indigo
+]
+function arrivalPriceFor(zone, vehicleId) {
+  if (!zone?.routesTo) return null
+  const route = zone.routesTo.find(
+    (r) => r.vehicleId === vehicleId && r.fromZone?.isAirport
+  )
+  return route ? { id: route.id, priceAED: route.priceAED } : null
+}
+
+export default function AdminZones() {
+  const zonesQuery = useAdminZonesQuery()
+  const vehiclesQuery = useVehiclesQuery()
+
+  const zones = zonesQuery.data ?? []
+  const vehicles = vehiclesQuery.data ?? []
+
+  const [selectedZoneId, setSelectedZoneId] = useState(null)
+  const zoneDetailQuery = useAdminZoneQuery(selectedZoneId)
+  const selectedZone = zoneDetailQuery.data
+
+  const [form, setForm] = useState(buildFormState(null))
+  const [priceDrafts, setPriceDrafts] = useState({})
+  const [nameDrafts, setNameDrafts] = useState({})
+  const [countryCode, setCountryCode] = useState("")
+  const [cityId, setCityId] = useState("")
+  const [flyTo, setFlyTo] = useState(null)
+  const [polygonColor, setPolygonColor] = useState(CIRCLE_COLORS[1])
+  const [circleDrafts, setCircleDrafts] = useState({})
+
+  const selectedCountry = countryCode ? findCountry(countryCode) : null
+  const cityOptions = selectedCountry?.cities ?? []
+
+  const handleCircleUpdate = (zoneId, partial) => {
+    if (!zoneId) return
+    updateZone.mutate(
+      { id: zoneId, data: partial },
+      {
+        onSuccess: () => {
+          setCircleDrafts((d) => {
+            const next = { ...d }
+            delete next[zoneId]
+            return next
+          })
+          toast.success("Circle updated")
+        },
+        onError: (err) =>
+          toast.error(err?.response?.data?.error || "Failed to update circle"),
+      }
+    )
+  }
+
+  const handleCountryChange = (code) => {
+    setCountryCode(code)
+    setCityId("")
+    const country = findCountry(code)
+    if (country) {
+      setFlyTo({ ...country.center, key: `country-${code}-${Date.now()}` })
+    }
+  }
+
+  const handleCityChange = (id) => {
+    setCityId(id)
+    const city = findCity(countryCode, id)
+    if (city) {
+      setFlyTo({
+        lng: city.lng,
+        lat: city.lat,
+        zoom: city.zoom,
+        key: `city-${id}-${Date.now()}`,
+      })
+    }
+  }
+
+  useEffect(() => {
+    setForm(buildFormState(selectedZone))
+    setPriceDrafts({})
+  }, [selectedZone?.id])
+
+  const updateZone = useUpdateAdminZoneMutation({
+    onSuccess: () => toast.success("Zone updated"),
+    onError: (err) =>
+      toast.error(err?.response?.data?.error || "Failed to update zone"),
+  })
+
+  const updatePricing = useUpdateAdminZonePricingMutation({
+    onSuccess: () => toast.success("Price updated"),
+    onError: (err) =>
+      toast.error(err?.response?.data?.error || "Failed to update price"),
+  })
+
+  const updateVehicle = useUpdateAdminVehicleMutation({
+    onSuccess: (data, variables) => {
+      toast.success("Vehicle name updated")
+      setNameDrafts((d) => {
+        const next = { ...d }
+        delete next[variables.id]
+        return next
+      })
+    },
+    onError: (err) =>
+      toast.error(err?.response?.data?.error || "Failed to update vehicle"),
+  })
+
+  const polygonStatus = useMemo(() => {
+    const poly = selectedZone?.polygon
+    if (!poly) return "Not drawn"
+    try {
+      const ring = Array.isArray(poly[0]) && Array.isArray(poly[0][0]) ? poly[0] : poly
+      return `${ring.length} points`
+    } catch {
+      return "Invalid"
+    }
+  }, [selectedZone?.polygon])
+
+  const handleSave = () => {
+    if (!selectedZoneId) return
+    const payload = {}
+    if (form.name !== (selectedZone?.name ?? "")) payload.name = form.name
+    if (form.description !== (selectedZone?.description ?? ""))
+      payload.description = form.description
+    if (form.isActive !== (selectedZone?.isActive ?? true))
+      payload.isActive = form.isActive
+    if (form.specialNotes !== (selectedZone?.specialNotes ?? ""))
+      payload.specialNotes = form.specialNotes
+    if (Object.keys(payload).length === 0) {
+      toast("No changes to save", { icon: "ℹ️" })
+      return
+    }
+    updateZone.mutate({ id: selectedZoneId, data: payload })
+  }
+
+  const handlePolygonDrawn = (zoneId, coordinates) => {
+    if (!zoneId) return
+    updateZone.mutate(
+      { id: zoneId, data: { polygon: coordinates } },
+      {
+        onSuccess: () => toast.success("Polygon saved"),
+        onError: (err) =>
+          toast.error(err?.response?.data?.error || "Failed to save polygon"),
+      }
+    )
+  }
+
+  const handleNameBlur = (vehicle) => {
+    const draft = nameDrafts[vehicle.id]
+    if (draft === undefined) return
+    const next = draft.trim()
+    if (!next || next === vehicle.name) {
+      setNameDrafts((d) => {
+        const copy = { ...d }
+        delete copy[vehicle.id]
+        return copy
+      })
+      return
+    }
+    updateVehicle.mutate({ id: vehicle.id, data: { name: next } })
+  }
+
+  const handlePriceBlur = (vehicleId) => {
+    const draft = priceDrafts[vehicleId]
+    if (draft === undefined || draft === "") return
+    const numeric = Number(draft)
+    if (!Number.isFinite(numeric) || numeric < 0) {
+      toast.error("Invalid price")
+      return
+    }
+    const current = arrivalPriceFor(selectedZone, vehicleId)
+    if (current && current.priceAED === numeric) return
+    updatePricing.mutate({
+      id: selectedZoneId,
+      data: { vehicleId, priceAED: numeric, direction: "ARRIVAL" },
+    })
+  }
+
+  return (
+    <div className="space-y-4 p-4 md:p-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Manage Service Zones</h1>
+          <p className="text-sm text-muted-foreground">
+            Click a zone marker on the map to edit its details and pricing.
+          </p>
+        </div>
+        <Badge variant="outline" className="self-start text-sm">
+          {zonesQuery.isLoading ? "Loading…" : `${zones.length} zones`}
+        </Badge>
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
+        {/* Map */}
+        <Card className="overflow-hidden">
+          <CardContent className="space-y-3 p-3">
+            <div className="grid gap-2 sm:grid-cols-2">
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-slate-600">
+                  Country
+                </label>
+                <Select value={countryCode || undefined} onValueChange={handleCountryChange}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select country">
+                      {selectedCountry ? (
+                        <span className="flex items-center gap-2">
+                          <span className="text-base leading-none">
+                            {selectedCountry.flag}
+                          </span>
+                          <span>{selectedCountry.name}</span>
+                        </span>
+                      ) : null}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {COUNTRIES.map((c) => (
+                      <SelectItem key={c.code} value={c.code}>
+                        <span className="flex items-center gap-2">
+                          <span className="text-base leading-none">{c.flag}</span>
+                          <span>{c.name}</span>
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-slate-600">City</label>
+                <Select
+                  value={cityId || undefined}
+                  onValueChange={handleCityChange}
+                  disabled={!countryCode}
+                >
+                  <SelectTrigger>
+                    <SelectValue
+                      placeholder={
+                        countryCode ? "Select city" : "Select country first"
+                      }
+                    />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {cityOptions.map((city) => (
+                      <SelectItem key={city.id} value={city.id}>
+                        {city.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="h-[500px] w-full">
+              {zonesQuery.isLoading ? (
+                <Skeleton className="h-full w-full" />
+              ) : (
+                <MapboxZoneMap
+                  zones={zones}
+                  selectedZoneId={selectedZoneId}
+                  onZoneClick={setSelectedZoneId}
+                  onPolygonDrawn={handlePolygonDrawn}
+                  flyTo={flyTo}
+                />
+              )}
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Side panel */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">
+              {selectedZone ? selectedZone.name : "Zone details"}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-5">
+            {!selectedZoneId && (
+              <div className="flex h-64 flex-col items-center justify-center gap-2 rounded-md border border-dashed border-slate-200 text-center text-sm text-slate-500">
+                <MapPin className="h-6 w-6 text-slate-400" />
+                <p>Click a zone on the map to view details</p>
+              </div>
+            )}
+
+            {selectedZoneId && zoneDetailQuery.isLoading && (
+              <div className="space-y-3">
+                <Skeleton className="h-9 w-full" />
+                <Skeleton className="h-9 w-full" />
+                <Skeleton className="h-24 w-full" />
+              </div>
+            )}
+
+            {selectedZone && (
+              <>
+                <div className="space-y-3">
+                  <div className="space-y-1">
+                    <label className="text-xs font-medium text-slate-600">
+                      Name
+                    </label>
+                    <Input
+                      value={form.name}
+                      onChange={(e) =>
+                        setForm((f) => ({ ...f, name: e.target.value }))
+                      }
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-medium text-slate-600">
+                      Description
+                    </label>
+                    <Input
+                      value={form.description}
+                      onChange={(e) =>
+                        setForm((f) => ({ ...f, description: e.target.value }))
+                      }
+                    />
+                  </div>
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      className="h-4 w-4 rounded border-slate-300"
+                      checked={form.isActive}
+                      onChange={(e) =>
+                        setForm((f) => ({ ...f, isActive: e.target.checked }))
+                      }
+                    />
+                    Zone is active
+                  </label>
+                </div>
+
+                <div className="space-y-2">
+                  <SectionHeader>Geometry</SectionHeader>
+                  <div className="rounded-md border border-slate-200 bg-slate-50/50 p-3 text-sm">
+                    <p>
+                      <span className="text-slate-500">Center: </span>
+                      {Number.isFinite(selectedZone.centerLat) &&
+                      Number.isFinite(selectedZone.centerLng)
+                        ? `${selectedZone.centerLat.toFixed(2)}, ${selectedZone.centerLng.toFixed(2)}`
+                        : "—"}
+                    </p>
+                    <p>
+                      <span className="text-slate-500">Polygon: </span>
+                      {polygonStatus}
+                    </p>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled
+                      className="mt-2"
+                    >
+                      Draw polygon →
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <SectionHeader>Pricing (DXB → this zone)</SectionHeader>
+                  {selectedZone.isAirport ? (
+                    <p className="text-sm text-slate-500">
+                      — (cannot price airport-to-airport)
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {vehicles.length === 0 && (
+                        <p className="text-sm text-slate-500">No vehicles configured.</p>
+                      )}
+                      {vehicles.map((v) => {
+                        const current = arrivalPriceFor(selectedZone, v.id)
+                        const draft = priceDrafts[v.id]
+                        const display =
+                          draft !== undefined ? draft : current?.priceAED ?? ""
+                        const nameDraft = nameDrafts[v.id]
+                        const nameDisplay = nameDraft !== undefined ? nameDraft : v.name
+                        return (
+                          <div
+                            key={v.id}
+                            className="flex items-center gap-2 rounded-md border border-slate-200 p-2"
+                          >
+                            <Input
+                              type="text"
+                              value={nameDisplay}
+                              onChange={(e) =>
+                                setNameDrafts((d) => ({
+                                  ...d,
+                                  [v.id]: e.target.value,
+                                }))
+                              }
+                              onBlur={() => handleNameBlur(v)}
+                              className="h-8 flex-1 text-sm font-medium"
+                              placeholder="Vehicle name"
+                            />
+                            <span className="text-xs text-slate-500">AED</span>
+                            <Input
+                              type="number"
+                              min="0"
+                              step="1"
+                              value={display}
+                              onChange={(e) =>
+                                setPriceDrafts((d) => ({
+                                  ...d,
+                                  [v.id]: e.target.value,
+                                }))
+                              }
+                              onBlur={() => handlePriceBlur(v.id)}
+                              className="h-8 w-24"
+                            />
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-1">
+                  <SectionHeader>Special instructions</SectionHeader>
+                  <Textarea
+                    rows={3}
+                    value={form.specialNotes}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, specialNotes: e.target.value }))
+                    }
+                  />
+                </div>
+
+                <Button
+                  onClick={handleSave}
+                  disabled={updateZone.isPending}
+                  className="w-full"
+                >
+                  {updateZone.isPending ? (
+                    <>
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      Saving…
+                    </>
+                  ) : (
+                    <>
+                      <Save className="mr-2 h-4 w-4" />
+                      Save changes
+                    </>
+                  )}
+                </Button>
+              </>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  )
+}

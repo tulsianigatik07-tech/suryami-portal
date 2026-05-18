@@ -1,0 +1,61 @@
+# Dependencies
+node_modules/
+*/node_modules/
+.pnp
+.pnp.js
+
+# Environment files (SECRETS - never commit)
+.env
+.env.local
+.env.development
+.env.production
+.env.*.local
+*/.env
+*/.env.local
+*/.env.development
+*/.env.production
+
+# Build output
+dist/
+build/
+*/dist/
+*/build/
+.vite/
+.next/
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# OS files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+
+# Editor
+.vscode/
+.idea/
+*.sublime-*
+
+# Coverage
+coverage/
+*.lcov
+.nyc_output
+
+# Cache
+.cache/
+.parcel-cache/
+.eslintcache
+
+# Temp / backup files
+*.before*
+*.backup*
+*.bak
+*.tmp
+
+# Prisma generated client (regenerated on install)
+backend/node_modules/.prisma/

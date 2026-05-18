@@ -1,0 +1,302 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ============ ENUMS ============
+
+enum Role {
+  AGENT
+  ADMIN
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  ONGOING
+  COMPLETED
+  CANCELLED
+  REFUND_PENDING
+}
+
+enum BookingType {
+  AIRPORT_TRANSFER
+  FULL_DAY
+}
+
+enum TransactionType {
+  CREDIT
+  DEBIT
+  CREDIT_REFUND
+  DEBIT_AMENDMENT
+  CREDIT_AMENDMENT
+}
+
+enum TransactionStatus {
+  SUCCESS
+  FAILED
+}
+
+enum RefundRequestType {
+  CANCELLATION
+  SERVICE_ISSUE
+  COMPANY_CANCELLATION
+}
+
+enum RefundStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+// ============ MODELS ============
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         Role     @default(AGENT)
+  companyName  String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  wallet   Wallet?
+  bookings Booking[] @relation("UserBookings")
+}
+
+model Wallet {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  balance   Decimal  @default(0) @db.Decimal(12, 2)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions Transaction[]
+}
+
+model Transaction {
+  id              String            @id @default(cuid())
+  walletId        String
+  type            TransactionType
+  amount          Decimal           @db.Decimal(12, 2)
+  status          TransactionStatus @default(SUCCESS)
+  bookingId       String?
+  refundRequestId String?
+  createdAt       DateTime          @default(now())
+
+  wallet        Wallet         @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  booking       Booking?       @relation(fields: [bookingId], references: [id])
+  refundRequest RefundRequest? @relation(fields: [refundRequestId], references: [id])
+
+  @@index([walletId])
+}
+
+model Zone {
+  id           String   @id @default(cuid())
+  name         String   @unique
+  description  String?
+  zoneNumber   Int?
+  isAirport    Boolean  @default(false)
+  isActive     Boolean  @default(true)
+  polygon      Json? // GeoJSON polygon coordinates: [[[lng, lat], ...]]
+  centerLat    Float?
+  centerLng    Float?
+  specialNotes String?
+  internalCode String?
+  circleRadius Int       @default(13)
+  circleColor  String?
+  circleHidden Boolean   @default(false)
+  polygonColor String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  routesFrom   RoutePrice[]   @relation("RoutesFrom")
+  routesTo     RoutePrice[]   @relation("RoutesTo")
+  auditLogs    ZoneAuditLog[]
+  bookingsFrom Booking[]      @relation("BookingsFromZone")
+  bookingsTo   Booking[]      @relation("BookingsToZone")
+}
+
+model Vehicle {
+  id              String   @id @default(cuid())
+  name            String   @unique
+  description     String?
+  seatingCapacity Int
+  category        String
+  imageUrl        String?
+  displayOrder    Int      @default(0)
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  routePrices   RoutePrice[]
+  packagePrices PackagePrice[]
+  bookings      Booking[]
+}
+
+model RoutePrice {
+  id            String   @id @default(cuid())
+  fromZoneId    String
+  toZoneId      String
+  vehicleId     String
+  priceAED      Float
+  isPlaceholder Boolean  @default(false)
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  fromZone Zone    @relation("RoutesFrom", fields: [fromZoneId], references: [id])
+  toZone   Zone    @relation("RoutesTo", fields: [toZoneId], references: [id])
+  vehicle  Vehicle @relation(fields: [vehicleId], references: [id])
+
+  @@unique([fromZoneId, toZoneId, vehicleId])
+  @@index([fromZoneId, toZoneId])
+}
+
+model Package {
+  id            String   @id @default(cuid())
+  name          String   @unique
+  description   String?
+  durationHours Int
+  displayOrder  Int      @default(0)
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  prices   PackagePrice[]
+  bookings Booking[]
+}
+
+model PackagePrice {
+  id        String   @id @default(cuid())
+  packageId String
+  vehicleId String
+  priceAED  Float
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  package Package @relation(fields: [packageId], references: [id])
+  vehicle Vehicle @relation(fields: [vehicleId], references: [id])
+
+  @@unique([packageId, vehicleId])
+}
+
+model Booking {
+  id     String @id @default(cuid())
+  userId String
+
+  bookingType BookingType
+  status      BookingStatus @default(PENDING)
+
+  vehicleId String
+
+  pickupZoneId     String?
+  dropZoneId       String?
+  airportDirection String?
+
+  packageId String?
+
+  pickupLocation String
+  dropLocation   String
+  pickupDate     DateTime
+  passengerCount Int      @default(1)
+
+  passengerName  String
+  passengerPhone String
+  flightNumber   String?
+  notes          String?
+  addOns         String[] @default([])
+
+  priceAED     Float
+  priceUSD     Float
+  exchangeRate Float  @default(3.67)
+  currency     String @default("AED")
+  totalPrice   Float
+
+  pickupZone String?
+  dropZone   String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user           User            @relation("UserBookings", fields: [userId], references: [id])
+  vehicle        Vehicle         @relation(fields: [vehicleId], references: [id])
+  package        Package?        @relation(fields: [packageId], references: [id])
+  pickupZoneRel  Zone?           @relation("BookingsFromZone", fields: [pickupZoneId], references: [id])
+  dropZoneRel    Zone?           @relation("BookingsToZone", fields: [dropZoneId], references: [id])
+  transactions   Transaction[]
+  refundRequests RefundRequest[]
+  rideTracking   RideTracking?
+
+  @@index([userId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model RideTracking {
+  id         String   @id @default(cuid())
+  bookingId  String   @unique
+  statusNote String
+  updatedAt  DateTime @default(now())
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId])
+}
+
+model PasswordResetOtp {
+  id        String   @id @default(cuid())
+  email     String
+  codeHash  String
+  expiresAt DateTime
+  attempts  Int      @default(0)
+  used      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([email])
+  @@index([expiresAt])
+}
+
+model RefundRequest {
+  id              String            @id @default(cuid())
+  bookingId       String
+  agentId         String
+  requestType     RefundRequestType
+  reason          String
+  suggestedAmount Decimal           @db.Decimal(12, 2)
+  approvedAmount  Decimal?          @db.Decimal(12, 2)
+  status          RefundStatus      @default(PENDING)
+  adminId         String?
+  adminNote       String?
+  createdAt       DateTime          @default(now())
+  reviewedAt      DateTime?
+
+  booking      Booking       @relation(fields: [bookingId], references: [id])
+  transactions Transaction[]
+
+  @@index([status])
+  @@index([agentId])
+  @@index([bookingId])
+}
+
+model ZoneAuditLog {
+  id          String   @id @default(cuid())
+  zoneId      String
+  action      String
+  changes     Json
+  adminUserId String
+  adminEmail  String
+  createdAt   DateTime @default(now())
+
+  zone Zone @relation(fields: [zoneId], references: [id], onDelete: Cascade)
+
+  @@index([zoneId, createdAt])
+}
